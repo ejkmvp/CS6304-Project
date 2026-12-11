@@ -1,0 +1,106 @@
+# Run commands from poc/. All relative paths are resolved against that directory.
+project_root: ..
+data:
+  dataset_id: top5_v1
+  tickers: [AAPL, AMZN, GOOG, MSFT, TSLA]
+  # Fold Google's two share classes into one social entity. Market bars use GOOG.
+  ticker_aliases: {GOOGL: GOOG}
+  start: '2017-12-01'             # Inclusive, US/Eastern; includes warm-up history.
+  end: '2020-01-01'               # Exclusive. Change these before loading/embedding.
+  tweet_csv: data/raw/Tweet.csv
+  company_tweet_csv: data/raw/Company_Tweet.csv
+  staging_db: artifacts/tweet_mapping.sqlite
+  market_csv: data/raw/bars_15min.csv
+  drop_retweets: true
+  language_filter: none          # none or langdetect; install .[language] for the latter.
+  min_text_chars: 3
+  publication_lag_seconds: 0     # Sensitivity option: shift tweet availability later.
+storage:
+  backend: sqlite                # Use hbase to connect to a Thrift 1 server.
+  sqlite_path: artifacts/offline.sqlite
+  sqlite_warm_cache: true         # Read the database sequentially before pooling.
+  table_prefix: kronos_poc
+  host: localhost
+  port: 9090
+  timeout_ms: 60000
+  transport: buffered
+  protocol: binary
+  compat: '0.98'
+  batch_size: 500                # Maximum rows per write RPC.
+  reconnect_idle_seconds: 30     # Refresh before the next RPC after local work; 0 disables.
+  max_retries: 3                # Additional attempts, each using a fresh Thrift connection.
+  retry_backoff_seconds: 1.0    # Exponential delay, capped at 30 seconds.
+market:
+  interval_minutes: 15
+  calendar: XNYS
+  timezone: America/New_York
+  timestamp_column: timestamp
+  timestamp_label: start         # start or end; naive timestamps require source_timezone.
+  source_timezone: UTC
+  feed: sip
+  adjustment: split
+  amount_policy: vwap_or_ohlc    # provided, vwap, ohlc, or vwap_or_ohlc.
+  missing_history_policy: reject
+finbert:
+  model_id: ProsusAI/finbert
+  revision: 0bc2ac10dda6929bcb1f77ccc43c7ec5c424f031
+  batch_size: 16
+  max_length: 256
+  device: auto
+  precision: fp16                # CUDA autocast; CPU uses FP32. Included in cache identity.
+  storage_dtype: float16
+  local_files_only: false
+kronos:
+  source_dir: vendor/Kronos
+  source_commit: 67b630e67f6a18c9e9be918d9b4337c960db1e9a
+  model_id: NeoQuasar/Kronos-small
+  tokenizer_id: NeoQuasar/Kronos-Tokenizer-base
+  model_revision: 901c26c1332695a2a8f243eb2f37243a37bea320
+  tokenizer_revision: 0e0117387f39004a9016484a186a908917e22426
+  local_files_only: false
+  device: cuda
+  clip: 5.0
+  normalization_epsilon: 0.00001
+preprocess:
+  lookback_bars: 24
+  token_batch_size: 32
+  dataset_dir: artifacts/dataset
+  tweets_per_bin: 0               # Set to 8 for the uniform and learned tweet pooling arms.
+  include_off_hours: true
+  coverage_assumption: archive_complete_within_import_bounds
+splits:                          # Half-open dates, assigned by TARGET interval.
+  train: {start: '2018-01-01', end: '2019-01-01'}
+  validation: {start: '2019-01-01', end: '2019-07-01'}
+  test: {start: '2019-07-01', end: '2020-01-01'}
+training:
+  output_dir: artifacts/runs
+  arms: [market, tweets]          # activity is an optional tweet-content control.
+  seeds: [42]
+  device: cuda
+  precision: fp16                # CUDA FP16 + GradScaler; CPU uses FP32.
+  batch_size: 32
+  accumulation_steps: 1
+  num_workers: 0                 # Safe default for Windows.
+  epochs: 10
+  patience: 2
+  learning_rate: 0.0002
+  weight_decay: 0.01
+  warmup_fraction: 0.05
+  gradient_clip: 1.0
+  lora_rank: 16
+  lora_alpha: 32
+  lora_dropout: 0.05
+  fusion_hidden_width: null        # null uses the Kronos hidden width.
+  fusion_context_gate: false       # true lets the market state modulate the social update.
+  fusion_heads: 4
+  fusion_dropout: 0.05
+  selection_metric: token_ce     # token_ce (primary objective) or return_mae.
+  max_train_samples: null        # Optional POC cap, per epoch, sampled by stock.
+evaluation:
+  batch_size: 32
+  seed: 12345
+  sample_count: 20
+  temperature: 1.0
+  top_p: 0.9
+  top_k: 0
+  max_samples: null              # null means evaluate every example in the split.
