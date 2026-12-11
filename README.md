@@ -35,42 +35,6 @@ use 2018-2019, with December 2017 for warm-up. You can extend the experiment, bu
 bars need a provider that actually covers that year. All date ranges are half-open in the
 configured exchange timezone; ingestion converts them to UTC microseconds.
 
-## Install on Windows
-
-Use Python 3.10+ (3.11 or 3.12 recommended) and run the commands below from this `poc` directory.
-Create an isolated environment:
-
-```powershell
-py -3.12 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-```
-
-Install a CUDA-enabled PyTorch build compatible with your NVIDIA driver using the
-[official PyTorch selector](https://pytorch.org/get-started/locally/), **before** installing
-the project. PyTorch 2.6+ is required for current Transformers checkpoint loading.
-The CPU-only environment used for local validation is not a CUDA training installation.
-
-```powershell
-python -m pip install -e ".[test]"
-python -c "import torch; print(torch.__version__, torch.cuda.is_available())"
-python scripts/setup_kronos.py
-```
-
-Kronos source is pinned to `67b630e67f6a18c9e9be918d9b4337c960db1e9a`.
-`vendor/kronos_source_lock.json` records hashes of the actual imported source files.
-Hugging Face model and tokenizer revisions are resolved to commit SHAs and recorded in
-embedding/dataset manifests. Downloaded weights are cached under `artifacts/huggingface`.
-The initializer fetches no market or social dataset. Model weights download only when the
-corresponding model stage first runs.
-
-If GPU memory is tight, lower `finbert.batch_size`, `preprocess.token_batch_size`, or
-`training.batch_size`; increase `training.accumulation_steps` to retain effective batch size.
-BF16 is not the default for a Turing GPU. FinBERT preprocessing runs separately from training,
-so the two model families do not need to occupy VRAM together.
-`finbert.precision=fp16` uses CUDA autocast; CPU encoding uses FP32. The actual precision
-and device type are part of the embedding cache identity.
-
 ## 1. Create tables and ingest tweets
 
 Place the downloaded Kaggle files at:
